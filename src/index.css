@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #efeae2;
+    background-image: url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%239b9287' stroke-width='1.2' stroke-opacity='0.14' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 24h22a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H26l-8 6v-6a4 4 0 0 1-4-4V28a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='88' cy='26' r='8'/%3E%3Cpath d='M84 26h8M88 22v8'/%3E%3Crect x='122' y='16' width='22' height='16' rx='3'/%3E%3Ccircle cx='129' cy='22' r='2'/%3E%3Cpath d='M124 30l5-5 4 4 4-3 5 4'/%3E%3Cpath d='M26 80l12-12 6 6-12 12-7 1z'/%3E%3Cpath d='M76 74a10 10 0 1 0 14 14l10-10a6 6 0 0 0-8-8L80 82a3 3 0 0 0 4 4l8-8'/%3E%3Cpath d='M132 68c0 8 8 15 8 15s8-7 8-15a8 8 0 1 0-16 0z'/%3E%3Ccircle cx='140' cy='68' r='2.5'/%3E%3Crect x='16' y='118' width='20' height='24' rx='3'/%3E%3Cpath d='M21 125h10M21 131h10M21 137h6'/%3E%3Cpath d='M78 134c4-6 12-6 16 0M74 128c7-8 17-8 24 0M86 140h.01'/%3E%3Cpath d='M126 126l6 6 12-12'/%3E%3C/g%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 160px 160px;
+    color: #111b21;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  button, a, label[class*="cursor-pointer"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.whatsapp-bg {
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%238d8478' stroke-width='1.25' stroke-opacity='0.18' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 24h22a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H26l-8 6v-6a4 4 0 0 1-4-4V28a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='88' cy='26' r='8'/%3E%3Cpath d='M84 26h8M88 22v8'/%3E%3Crect x='122' y='16' width='22' height='16' rx='3'/%3E%3Ccircle cx='129' cy='22' r='2'/%3E%3Cpath d='M124 30l5-5 4 4 4-3 5 4'/%3E%3Cpath d='M26 80l12-12 6 6-12 12-7 1z'/%3E%3Cpath d='M76 74a10 10 0 1 0 14 14l10-10a6 6 0 0 0-8-8L80 82a3 3 0 0 0 4 4l8-8'/%3E%3Cpath d='M132 68c0 8 8 15 8 15s8-7 8-15a8 8 0 1 0-16 0z'/%3E%3Ccircle cx='140' cy='68' r='2.5'/%3E%3Crect x='16' y='118' width='20' height='24' rx='3'/%3E%3Cpath d='M21 125h10M21 131h10M21 137h6'/%3E%3Cpath d='M78 134c4-6 12-6 16 0M74 128c7-8 17-8 24 0M86 140h.01'/%3E%3Cpath d='M126 126l6 6 12-12'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 160px 160px;
+}

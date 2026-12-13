@@ -1,0 +1,721 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'zk8141519@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+          )
+        )
+      );
+    }
+
+    function isAuthorizedProjectClient(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId)) && (
+        !('clientUid' in get(/databases/$(database)/documents/projects/$(projectId)).data) ||
+        get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == '' ||
+        get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid
+      );
+    }
+
+    function projectRole(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isProjectMember(projectId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)) &&
+        (
+          projectRole(projectId) != 'client_engineer' ||
+          isAuthorizedProjectClient(projectId)
+        );
+    }
+
+    function hasProjectRole(projectId, roles) {
+      return isProjectMember(projectId) && (projectRole(projectId) in roles);
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'pending',
+        'admin',
+        'site_engineer',
+        'foreman',
+        'client_engineer',
+        'office_man',
+        'contractor',
+        'workshop_staff'
+      ];
+    }
+
+    function isValidProjectRole(role) {
+      return role in [
+        'site_engineer',
+        'foreman',
+        'client_engineer',
+        'office_man',
+        'contractor',
+        'workshop_staff'
+      ];
+    }
+
+    function isValidProjectStatus(status) {
+      return status in ['active', 'on_hold', 'completed'];
+    }
+
+    function isValidDocFolder(folder) {
+      return folder in [
+        'boq',
+        'drawings',
+        'variation_drawings',
+        'ntg_forms',
+        'handover_letters',
+        'site_pictures',
+        'snag_list'
+      ];
+    }
+
+    function isValidBlobFolder(folder) {
+      return isValidDocFolder(folder) || (folder in ['purchases', 'expenses', 'workshop', 'chat', 'project_cover']);
+    }
+
+    function canReadFolder(projectId, folder) {
+      return (folder == 'boq' && hasProjectRole(projectId, ['site_engineer', 'office_man', 'contractor'])) ||
+        (folder == 'drawings' && hasProjectRole(projectId, ['site_engineer', 'office_man', 'contractor'])) ||
+        (folder == 'variation_drawings' && hasProjectRole(projectId, ['site_engineer', 'client_engineer', 'office_man', 'contractor'])) ||
+        (folder == 'ntg_forms' && hasProjectRole(projectId, ['site_engineer', 'client_engineer', 'office_man'])) ||
+        (folder == 'handover_letters' && hasProjectRole(projectId, ['site_engineer', 'client_engineer', 'office_man'])) ||
+        (folder == 'site_pictures' && hasProjectRole(projectId, ['site_engineer', 'client_engineer', 'office_man', 'contractor'])) ||
+        (folder == 'snag_list' && hasProjectRole(projectId, ['site_engineer', 'client_engineer', 'office_man', 'contractor'])) ||
+        (folder == 'purchases' && hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man'])) ||
+        (folder == 'expenses' && hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man'])) ||
+        (folder == 'workshop' && hasProjectRole(projectId, ['site_engineer', 'office_man', 'workshop_staff'])) ||
+        (folder == 'chat' && isProjectMember(projectId)) ||
+        (folder == 'project_cover' && isProjectMember(projectId));
+    }
+
+    function canCreateBlobInFolder(projectId, folder) {
+      return (isValidDocFolder(folder) && hasProjectRole(projectId, ['site_engineer'])) ||
+        (folder == 'purchases' && hasProjectRole(projectId, ['foreman'])) ||
+        (folder == 'expenses' && hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man'])) ||
+        (folder == 'workshop' && hasProjectRole(projectId, ['workshop_staff', 'site_engineer'])) ||
+        (folder == 'chat' && isProjectMember(projectId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'companyTitle', 'phone', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidRole(data.role) &&
+        (!('companyTitle' in data) || (data.companyTitle is string && data.companyTitle.size() <= 120)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAssignedProject(data, projectId) {
+      return data.keys().hasAll(['projectId', 'projectName', 'projectCode', 'projectStatus', 'role', 'assignedAt', 'assignedBy']) &&
+        data.keys().hasOnly(['projectId', 'projectName', 'projectCode', 'clientName', 'location', 'projectStatus', 'role', 'coverBlobId', 'assignedAt', 'assignedBy']) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 160 &&
+        data.projectCode is string && data.projectCode.size() >= 1 && data.projectCode.size() <= 40 &&
+        (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 160)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 160)) &&
+        isValidProjectStatus(data.projectStatus) &&
+        isValidProjectRole(data.role) &&
+        (!('coverBlobId' in data) || (data.coverBlobId is string && data.coverBlobId.size() <= 128)) &&
+        data.assignedAt is timestamp &&
+        isValidId(data.assignedBy);
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll(['id', 'name', 'code', 'clientName', 'location', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'code', 'clientName', 'clientUid', 'location', 'description', 'status', 'coverBlobId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.id == projectId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160 &&
+        (!('clientUid' in data) || (data.clientUid is string && data.clientUid.size() <= 128)) &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 160 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        isValidProjectStatus(data.status) &&
+        (!('coverBlobId' in data) || (data.coverBlobId is string && data.coverBlobId.size() <= 128)) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'assignedAt', 'assignedBy']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'assignedAt', 'assignedBy']) &&
+        data.uid == memberId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidProjectRole(data.role) &&
+        data.assignedAt is timestamp &&
+        isValidId(data.assignedBy);
+    }
+
+    function isValidProjectDocument(data, projectId, docId) {
+      return data.keys().hasAll(['id', 'projectId', 'folder', 'title', 'uploadedBy', 'uploadedByName', 'uploadedByRole', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'folder', 'title', 'referenceCode', 'notes', 'letterBody',
+          'entryDate', 'blobId', 'fileName', 'mimeType', 'fileSizeBytes', 'externalUrl',
+          'uploadedBy', 'uploadedByName', 'uploadedByRole', 'createdAt'
+        ]) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        isValidDocFolder(data.folder) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        (!('referenceCode' in data) || (data.referenceCode is string && data.referenceCode.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('letterBody' in data) || (data.letterBody is string && data.letterBody.size() <= 8000)) &&
+        (!('entryDate' in data) || (data.entryDate is string && data.entryDate.size() <= 20)) &&
+        (!('blobId' in data) || (data.blobId is string && data.blobId.size() <= 128)) &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 200)) &&
+        (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 100)) &&
+        (!('fileSizeBytes' in data) || (data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 1000000)) &&
+        (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 500)) &&
+        isValidId(data.uploadedBy) &&
+        data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 120 &&
+        data.uploadedByRole is string && data.uploadedByRole.size() >= 1 && data.uploadedByRole.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFileBlob(data, projectId, blobId) {
+      return data.keys().hasAll(['id', 'projectId', 'folder', 'fileName', 'mimeType', 'dataUrl', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'projectId', 'folder', 'fileName', 'mimeType', 'dataUrl', 'uploadedBy', 'createdAt']) &&
+        data.id == blobId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        isValidBlobFolder(data.folder) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 100 &&
+        data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 920000 &&
+        isValidId(data.uploadedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPurchaseItem(data, projectId, purchaseId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'itemName', 'quantity', 'unit', 'source', 'status',
+          'amount', 'requestedBy', 'requestedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'itemName', 'quantity', 'unit', 'notes', 'source',
+          'status', 'amount', 'vendorName', 'receiptBlobId', 'receiptFileName',
+          'requestedBy', 'requestedByName', 'purchasedBy', 'purchasedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == purchaseId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 200 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 10000000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.source in ['engineer_request', 'foreman_manual'] &&
+        data.status in ['pending', 'ok'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+        (!('vendorName' in data) || (data.vendorName is string && data.vendorName.size() <= 160)) &&
+        (!('receiptBlobId' in data) || (data.receiptBlobId is string && data.receiptBlobId.size() <= 128)) &&
+        (!('receiptFileName' in data) || (data.receiptFileName is string && data.receiptFileName.size() <= 200)) &&
+        isValidId(data.requestedBy) &&
+        data.requestedByName is string && data.requestedByName.size() >= 1 && data.requestedByName.size() <= 120 &&
+        (!('purchasedBy' in data) || (data.purchasedBy is string && data.purchasedBy.size() <= 128)) &&
+        (!('purchasedByName' in data) || (data.purchasedByName is string && data.purchasedByName.size() <= 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyExpense(data, projectId, expenseId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'title', 'category', 'amount', 'expenseDate',
+          'createdBy', 'createdByName', 'createdByRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'title', 'category', 'amount', 'expenseDate', 'notes',
+          'receiptBlobId', 'receiptFileName', 'createdBy', 'createdByName', 'createdByRole', 'createdAt'
+        ]) &&
+        data.id == expenseId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.category in ['material', 'labor', 'transport', 'equipment', 'site_misc'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+        data.expenseDate is string && data.expenseDate.size() >= 8 && data.expenseDate.size() <= 20 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        (!('receiptBlobId' in data) || (data.receiptBlobId is string && data.receiptBlobId.size() <= 128)) &&
+        (!('receiptFileName' in data) || (data.receiptFileName is string && data.receiptFileName.size() <= 200)) &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.createdByRole is string && data.createdByRole.size() >= 1 && data.createdByRole.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkshopItem(data, projectId, itemId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'itemName', 'quantity', 'unit', 'status',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'itemName', 'specifications', 'quantity', 'unit', 'status',
+          'refBlobId', 'refFileName', 'refExternalUrl',
+          'photoBlobId', 'photoFileName', 'photoCaption', 'photoUploadedBy', 'photoUploadedByName',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == itemId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 200 &&
+        (!('specifications' in data) || (data.specifications is string && data.specifications.size() <= 1500)) &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 10000000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        data.status in ['pending', 'in_progress', 'completed'] &&
+        (!('refBlobId' in data) || (data.refBlobId is string && data.refBlobId.size() <= 128)) &&
+        (!('refFileName' in data) || (data.refFileName is string && data.refFileName.size() <= 200)) &&
+        (!('refExternalUrl' in data) || (data.refExternalUrl is string && data.refExternalUrl.size() <= 500)) &&
+        (!('photoBlobId' in data) || (data.photoBlobId is string && data.photoBlobId.size() <= 128)) &&
+        (!('photoFileName' in data) || (data.photoFileName is string && data.photoFileName.size() <= 200)) &&
+        (!('photoCaption' in data) || (data.photoCaption is string && data.photoCaption.size() <= 500)) &&
+        (!('photoUploadedBy' in data) || (data.photoUploadedBy is string && data.photoUploadedBy.size() <= 128)) &&
+        (!('photoUploadedByName' in data) || (data.photoUploadedByName is string && data.photoUploadedByName.size() <= 120)) &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, projectId, messageId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'text', 'senderUid', 'senderName', 'senderRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'text', 'imageBlobId', 'imageFileName', 'imageMimeType',
+          'replyToMessageId', 'replyToSenderName', 'replyToText', 'replyToFileName', 'replyToBlobId',
+          'locationLat', 'locationLng', 'locationLabel', 'contactName', 'contactPhone',
+          'senderUid', 'senderName', 'senderRole', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        data.text is string && data.text.size() <= 2000 &&
+        (
+          data.text.size() >= 1 ||
+          ('imageBlobId' in data && data.imageBlobId is string && data.imageBlobId.size() >= 1) ||
+          ('locationLat' in data && 'locationLng' in data) ||
+          ('locationLabel' in data && data.locationLabel is string && data.locationLabel.size() >= 1) ||
+          ('contactName' in data && data.contactName is string && data.contactName.size() >= 1)
+        ) &&
+        (!('imageBlobId' in data) || (data.imageBlobId is string && data.imageBlobId.size() <= 128)) &&
+        (!('imageFileName' in data) || (data.imageFileName is string && data.imageFileName.size() <= 200)) &&
+        (!('imageMimeType' in data) || (data.imageMimeType is string && data.imageMimeType.size() <= 100)) &&
+        (!('replyToMessageId' in data) || (data.replyToMessageId is string && data.replyToMessageId.size() <= 128)) &&
+        (!('replyToSenderName' in data) || (data.replyToSenderName is string && data.replyToSenderName.size() <= 120)) &&
+        (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 300)) &&
+        (!('replyToFileName' in data) || (data.replyToFileName is string && data.replyToFileName.size() <= 200)) &&
+        (!('replyToBlobId' in data) || (data.replyToBlobId is string && data.replyToBlobId.size() <= 128)) &&
+        (!('locationLat' in data) || (data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90)) &&
+        (!('locationLng' in data) || (data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180)) &&
+        (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 200)) &&
+        (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 120)) &&
+        (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40)) &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.senderRole is string && data.senderRole.size() >= 1 && data.senderRole.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidItemComment(data, projectId, commentId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'targetType', 'targetId', 'text',
+          'authorUid', 'authorName', 'authorRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'targetType', 'targetId', 'targetTitle', 'blobId',
+          'text', 'authorUid', 'authorName', 'authorRole', 'createdAt'
+        ]) &&
+        data.id == commentId &&
+        isValidId(data.id) &&
+        data.projectId == projectId &&
+        isValidId(data.projectId) &&
+        data.targetType in ['document', 'workshop', 'purchase', 'expense', 'chat'] &&
+        isValidId(data.targetId) &&
+        (!('targetTitle' in data) || (data.targetTitle is string && data.targetTitle.size() <= 200)) &&
+        (!('blobId' in data) || (data.blobId is string && data.blobId.size() <= 128)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWelcomeSlide(data, slideId) {
+      return data.keys().hasAll(['id', 'order', 'imageDataUrl', 'fileName', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'order', 'caption', 'imageDataUrl', 'fileName', 'updatedBy', 'updatedAt']) &&
+        data.id == slideId &&
+        slideId in ['slide_1', 'slide_2', 'slide_3'] &&
+        data.order is number && data.order >= 1 && data.order <= 3 &&
+        (!('caption' in data) || (data.caption is string && data.caption.size() <= 120)) &&
+        data.imageDataUrl is string && data.imageDataUrl.size() >= 1 && data.imageDataUrl.size() <= 480000 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /welcomeSlides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if resource.data.order >= 1 && resource.data.order <= 3;
+      allow create: if isValidId(slideId) &&
+        isAdmin() &&
+        isValidWelcomeSlide(incoming(), slideId) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(slideId) &&
+        isAdmin() &&
+        isValidWelcomeSlide(incoming(), slideId) &&
+        incoming().id == existing().id &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['order', 'caption', 'imageDataUrl', 'fileName', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(slideId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().email == request.auth.token.email && incoming().role == 'pending')
+        );
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'companyTitle', 'phone', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyTitle', 'phone', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /assignedProjects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(projectId) &&
+          isAdmin() &&
+          isValidAssignedProject(incoming(), projectId) &&
+          incoming().assignedAt == request.time &&
+          incoming().assignedBy == request.auth.uid;
+        allow update: if isValidId(userId) && isValidId(projectId) &&
+          isAdmin() &&
+          isValidAssignedProject(incoming(), projectId) &&
+          incoming().projectId == existing().projectId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'projectCode', 'clientName', 'location', 'projectStatus', 'role', 'coverBlobId', 'assignedAt', 'assignedBy']);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isAdmin();
+      }
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (isAdmin() || isProjectMember(projectId));
+      allow list: if isAdmin();
+      allow create: if isValidId(projectId) &&
+        isAdmin() &&
+        isValidProject(incoming(), projectId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId) &&
+        isAdmin() &&
+        isValidProject(incoming(), projectId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'clientName', 'clientUid', 'location', 'description', 'status', 'coverBlobId', 'updatedAt']);
+      allow delete: if isValidId(projectId) && isAdmin();
+
+      match /members/{memberId} {
+        allow get: if isValidId(projectId) && isValidId(memberId) && (isAdmin() || isOwner(memberId) || isProjectMember(projectId));
+        allow list: if isValidId(projectId) && (isAdmin() || isProjectMember(projectId));
+        allow create: if isValidId(projectId) && isValidId(memberId) &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidProjectMember(incoming(), memberId) &&
+          (incoming().role != 'client_engineer' ||
+            get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == memberId) &&
+          incoming().assignedAt == request.time &&
+          incoming().assignedBy == request.auth.uid;
+        allow update: if isValidId(projectId) && isValidId(memberId) &&
+          isAdmin() &&
+          isValidProjectMember(incoming(), memberId) &&
+          (incoming().role != 'client_engineer' ||
+            get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedAt', 'assignedBy']);
+        allow delete: if isValidId(projectId) && isValidId(memberId) && isAdmin();
+      }
+
+      match /documents/{docId} {
+        allow get: if isValidId(projectId) && isValidId(docId) && (isAdmin() || canReadFolder(projectId, existing().folder));
+        allow list: if isValidId(projectId) && (isAdmin() || canReadFolder(projectId, existing().folder));
+        allow create: if isValidId(projectId) && isValidId(docId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidProjectDocument(incoming(), projectId, docId) &&
+          incoming().uploadedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer']));
+        allow update: if isValidId(projectId) && isValidId(docId) &&
+          isVerifiedUser() &&
+          isValidProjectDocument(incoming(), projectId, docId) &&
+          incoming().id == existing().id &&
+          incoming().projectId == existing().projectId &&
+          incoming().folder == existing().folder &&
+          incoming().uploadedBy == existing().uploadedBy &&
+          incoming().uploadedByName == existing().uploadedByName &&
+          incoming().uploadedByRole == existing().uploadedByRole &&
+          incoming().createdAt == existing().createdAt &&
+          (isAdmin() || (hasProjectRole(projectId, ['site_engineer']) && existing().uploadedBy == request.auth.uid)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'referenceCode', 'notes', 'letterBody', 'entryDate', 'externalUrl']);
+        allow delete: if isValidId(projectId) && isValidId(docId) &&
+          (isAdmin() || (hasProjectRole(projectId, ['site_engineer']) && existing().uploadedBy == request.auth.uid));
+      }
+
+      match /fileBlobs/{blobId} {
+        allow get: if isValidId(projectId) && isValidId(blobId) && (isAdmin() || canReadFolder(projectId, existing().folder));
+        allow list: if false;
+        allow create: if isValidId(projectId) && isValidId(blobId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidFileBlob(incoming(), projectId, blobId) &&
+          incoming().uploadedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || canCreateBlobInFolder(projectId, incoming().folder));
+        allow update: if false;
+        allow delete: if isValidId(projectId) && isValidId(blobId) &&
+          (isAdmin() || (isProjectMember(projectId) && existing().uploadedBy == request.auth.uid));
+      }
+
+      match /purchases/{purchaseId} {
+        allow get: if isValidId(projectId) && isValidId(purchaseId) &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']));
+        allow list: if isValidId(projectId) &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']));
+        allow create: if isValidId(projectId) && isValidId(purchaseId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidPurchaseItem(incoming(), projectId, purchaseId) &&
+          incoming().requestedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            ((isAdmin() || hasProjectRole(projectId, ['site_engineer'])) &&
+              incoming().source == 'engineer_request' &&
+              incoming().status == 'pending' &&
+              incoming().amount == 0 &&
+              (!('purchasedBy' in incoming()) || incoming().purchasedBy == '') &&
+              (!('purchasedByName' in incoming()) || incoming().purchasedByName == '')) ||
+            (hasProjectRole(projectId, ['foreman']) &&
+              incoming().source == 'foreman_manual' &&
+              incoming().status in ['pending', 'ok'] &&
+              (!('purchasedBy' in incoming()) || incoming().purchasedBy == request.auth.uid || incoming().purchasedBy == ''))
+          );
+        allow update: if isValidId(projectId) && isValidId(purchaseId) &&
+          isVerifiedUser() &&
+          isValidPurchaseItem(incoming(), projectId, purchaseId) &&
+          incoming().id == existing().id &&
+          incoming().projectId == existing().projectId &&
+          incoming().source == existing().source &&
+          incoming().requestedBy == existing().requestedBy &&
+          incoming().requestedByName == existing().requestedByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Action 1: Foreman marks item OK / logs purchase amount, vendor & receipt
+            (hasProjectRole(projectId, ['foreman']) &&
+              existing().status == 'pending' &&
+              incoming().status in ['pending', 'ok'] &&
+              incoming().purchasedBy == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amount', 'vendorName', 'receiptBlobId', 'receiptFileName', 'purchasedBy', 'purchasedByName', 'updatedAt'])) ||
+            // Action 2: Foreman attaches or updates receipt on an already-OK item (status remains locked at 'ok')
+            (hasProjectRole(projectId, ['foreman']) &&
+              existing().status == 'ok' &&
+              incoming().status == 'ok' &&
+              incoming().purchasedBy == existing().purchasedBy &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'vendorName', 'receiptBlobId', 'receiptFileName', 'updatedAt'])) ||
+            // Action 3: Site Engineer or Admin edits pending item details before purchase
+            ((isAdmin() || (hasProjectRole(projectId, ['site_engineer']) && existing().requestedBy == request.auth.uid)) &&
+              existing().status == 'pending' &&
+              incoming().status == 'pending' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['itemName', 'quantity', 'unit', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(projectId) && isValidId(purchaseId) &&
+          (isAdmin() || (existing().status == 'pending' && existing().requestedBy == request.auth.uid && hasProjectRole(projectId, ['site_engineer', 'foreman'])));
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(projectId) && isValidId(expenseId) &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']));
+        allow list: if isValidId(projectId) &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']));
+        allow create: if isValidId(projectId) && isValidId(expenseId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidDailyExpense(incoming(), projectId, expenseId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']));
+        allow update: if isValidId(projectId) && isValidId(expenseId) &&
+          isVerifiedUser() &&
+          isValidDailyExpense(incoming(), projectId, expenseId) &&
+          incoming().id == existing().id &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdByRole == existing().createdByRole &&
+          incoming().createdAt == existing().createdAt &&
+          (isAdmin() || (hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']) && existing().createdBy == request.auth.uid)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'expenseDate', 'notes', 'receiptBlobId', 'receiptFileName']);
+        allow delete: if isValidId(projectId) && isValidId(expenseId) &&
+          (isAdmin() || (hasProjectRole(projectId, ['site_engineer', 'foreman', 'office_man']) && existing().createdBy == request.auth.uid));
+      }
+
+      match /workshopItems/{itemId} {
+        allow get: if isValidId(projectId) && isValidId(itemId) &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'office_man', 'workshop_staff']));
+        allow list: if isValidId(projectId) &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer', 'office_man', 'workshop_staff']));
+        allow create: if isValidId(projectId) && isValidId(itemId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidWorkshopItem(incoming(), projectId, itemId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || hasProjectRole(projectId, ['site_engineer']));
+        allow update: if isValidId(projectId) && isValidId(itemId) &&
+          isVerifiedUser() &&
+          isValidWorkshopItem(incoming(), projectId, itemId) &&
+          incoming().id == existing().id &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Workshop staff or Admin uploads item photo & updates fabrication status
+            ((isAdmin() || hasProjectRole(projectId, ['workshop_staff'])) &&
+              (existing().status != 'completed' || isAdmin()) &&
+              (!('photoUploadedBy' in incoming()) || incoming().photoUploadedBy == '' || incoming().photoUploadedBy == request.auth.uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'photoBlobId', 'photoFileName', 'photoCaption', 'photoUploadedBy', 'photoUploadedByName', 'updatedAt'])) ||
+            // Site Engineer or Admin edits workshop fabrication specifications or reference drawing/pic
+            ((isAdmin() || hasProjectRole(projectId, ['site_engineer'])) &&
+              (existing().status != 'completed' || isAdmin()) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['itemName', 'specifications', 'quantity', 'unit', 'refBlobId', 'refFileName', 'refExternalUrl', 'updatedAt']))
+          );
+        allow delete: if isValidId(projectId) && isValidId(itemId) &&
+          (isAdmin() || (hasProjectRole(projectId, ['site_engineer']) && existing().createdBy == request.auth.uid));
+      }
+
+      match /chatMessages/{messageId} {
+        allow get: if isValidId(projectId) && isValidId(messageId) &&
+          (isAdmin() || isProjectMember(projectId));
+        allow list: if isValidId(projectId) &&
+          (isAdmin() || isProjectMember(projectId));
+        allow create: if isValidId(projectId) && isValidId(messageId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidChatMessage(incoming(), projectId, messageId) &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isProjectMember(projectId));
+        allow update: if false;
+        allow delete: if isValidId(projectId) && isValidId(messageId) &&
+          (isAdmin() || (isProjectMember(projectId) && existing().senderUid == request.auth.uid));
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(projectId) && isValidId(commentId) &&
+          (isAdmin() || isProjectMember(projectId));
+        allow list: if isValidId(projectId) &&
+          (isAdmin() || isProjectMember(projectId));
+        allow create: if isValidId(projectId) && isValidId(commentId) &&
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          isValidItemComment(incoming(), projectId, commentId) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || isProjectMember(projectId));
+        allow update: if false;
+        allow delete: if isValidId(projectId) && isValidId(commentId) &&
+          (isAdmin() || (isProjectMember(projectId) && existing().authorUid == request.auth.uid));
+      }
+    }
+  }
+}

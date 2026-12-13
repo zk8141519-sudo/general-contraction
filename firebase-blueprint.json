@@ -1,0 +1,939 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered company, client, workshop, or contractor user account awaiting or assigned an administrative role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "admin",
+            "site_engineer",
+            "foreman",
+            "client_engineer",
+            "office_man",
+            "contractor",
+            "workshop_staff"
+          ]
+        },
+        "companyTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AssignedProjectIndex": {
+      "title": "AssignedProjectIndex",
+      "description": "Per-user index of projects assigned by the Admin so users can list only their authorized projects.",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "projectCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "projectStatus": {
+          "type": "string",
+          "enum": ["active", "on_hold", "completed"]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "site_engineer",
+            "foreman",
+            "client_engineer",
+            "office_man",
+            "contractor",
+            "workshop_staff"
+          ]
+        },
+        "coverBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "projectId",
+        "projectName",
+        "projectCode",
+        "projectStatus",
+        "role",
+        "assignedAt",
+        "assignedBy"
+      ]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Construction or engineering project workspace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "clientUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "on_hold", "completed"]
+        },
+        "coverBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "code",
+        "clientName",
+        "location",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectMember": {
+      "title": "ProjectMember",
+      "description": "Authoritative RBAC membership record for a user within a specific project.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "site_engineer",
+            "foreman",
+            "client_engineer",
+            "office_man",
+            "contractor",
+            "workshop_staff"
+          ]
+        },
+        "assignedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["uid", "displayName", "role", "assignedAt", "assignedBy"]
+    },
+    "ProjectDocument": {
+      "title": "ProjectDocument",
+      "description": "Metadata for files, drawings, letters, forms, site photos, and snag lists organized into distinct project folders.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "folder": {
+          "type": "string",
+          "enum": [
+            "boq",
+            "drawings",
+            "variation_drawings",
+            "ntg_forms",
+            "handover_letters",
+            "site_pictures",
+            "snag_list"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "referenceCode": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "letterBody": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "entryDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "blobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "fileSizeBytes": {
+          "type": "number"
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "uploadedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "uploadedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "uploadedByRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "folder",
+        "title",
+        "uploadedBy",
+        "uploadedByName",
+        "uploadedByRole",
+        "createdAt"
+      ]
+    },
+    "FileBlob": {
+      "title": "FileBlob",
+      "description": "Write-once compressed image or document payload fetched on demand by blobId.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "folder": {
+          "type": "string",
+          "enum": [
+            "boq",
+            "drawings",
+            "variation_drawings",
+            "ntg_forms",
+            "handover_letters",
+            "site_pictures",
+            "snag_list",
+            "purchases",
+            "expenses",
+            "workshop",
+            "chat",
+            "project_cover"
+          ]
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 920000
+        },
+        "uploadedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "folder",
+        "fileName",
+        "mimeType",
+        "dataUrl",
+        "uploadedBy",
+        "createdAt"
+      ]
+    },
+    "PurchaseItem": {
+      "title": "PurchaseItem",
+      "description": "Material purchase request created by Site Engineer or manual purchase logged by Site Foreman, with Foreman-only OK approval and receipt upload.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "source": {
+          "type": "string",
+          "enum": ["engineer_request", "foreman_manual"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "ok"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "vendorName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "receiptBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "receiptFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "requestedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "requestedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "purchasedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "purchasedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "itemName",
+        "quantity",
+        "unit",
+        "source",
+        "status",
+        "amount",
+        "requestedBy",
+        "requestedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyExpense": {
+      "title": "DailyExpense",
+      "description": "Daily project site expense entry with uploaded receipt and running calculation total.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "enum": ["material", "labor", "transport", "equipment", "site_misc"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "expenseDate": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "receiptBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "receiptFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdByRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "title",
+        "category",
+        "amount",
+        "expenseDate",
+        "createdBy",
+        "createdByName",
+        "createdByRole",
+        "createdAt"
+      ]
+    },
+    "WorkshopItem": {
+      "title": "WorkshopItem",
+      "description": "Separate workshop fabrication list item created by Site Engineer with progress photos uploaded by Workshop Staff.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "specifications": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "completed"]
+        },
+        "refBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "refFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "refExternalUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "photoBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "photoFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "photoCaption": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "photoUploadedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "photoUploadedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "itemName",
+        "quantity",
+        "unit",
+        "status",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Project-wide live chat message shared across all members assigned to the project.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "imageBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "imageFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "imageMimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "replyToMessageId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "replyToSenderName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "replyToText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "replyToFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "replyToBlobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "locationLat": {
+          "type": "number"
+        },
+        "locationLng": {
+          "type": "number"
+        },
+        "locationLabel": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "contactName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "projectId", "text", "senderUid", "senderName", "senderRole", "createdAt"]
+    },
+    "ItemComment": {
+      "title": "ItemComment",
+      "description": "Comment attached to a project picture, drawing, workshop item, or receipt.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["document", "workshop", "purchase", "expense", "chat"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "blobId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "authorRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "projectId",
+        "targetType",
+        "targetId",
+        "text",
+        "authorUid",
+        "authorName",
+        "authorRole",
+        "createdAt"
+      ]
+    },
+    "WelcomeSlide": {
+      "title": "WelcomeSlide",
+      "description": "Admin-managed showcase pictures (up to 3) displayed on the app welcome and sign-in screen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "number"
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 480000
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "order", "imageDataUrl", "fileName", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and Admin-assigned role directory."
+    },
+    "/users/{userId}/assignedProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/AssignedProjectIndex" },
+      "description": "Projects assigned to this user by the Admin."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Top-level project workspaces."
+    },
+    "/projects/{projectId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ProjectMember" },
+      "description": "Project-specific role membership managed by Admin."
+    },
+    "/projects/{projectId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/ProjectDocument" },
+      "description": "Project folders: BOQ, drawings, variation drawings, NTG forms, handover letters, site pictures, snag lists."
+    },
+    "/projects/{projectId}/fileBlobs/{blobId}": {
+      "schema": { "$ref": "#/entities/FileBlob" },
+      "description": "Write-once uploaded file payloads scoped by project and folder."
+    },
+    "/projects/{projectId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseItem" },
+      "description": "Project purchase material list, manual purchases, receipts, and Foreman-only OK status."
+    },
+    "/projects/{projectId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/DailyExpense" },
+      "description": "Daily project site expenses and uploaded receipts."
+    },
+    "/projects/{projectId}/workshopItems/{itemId}": {
+      "schema": { "$ref": "#/entities/WorkshopItem" },
+      "description": "Separate workshop fabrication list and workshop staff item photos."
+    },
+    "/projects/{projectId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Live project team chat messages."
+    },
+    "/projects/{projectId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ItemComment" },
+      "description": "Comments on specific project pictures, drawings, workshop items, and receipts."
+    },
+    "/welcomeSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/WelcomeSlide" },
+      "description": "Publicly readable showcase images managed by Admin for the app welcome screen."
+    }
+  }
+}
